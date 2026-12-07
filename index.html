@@ -11,7 +11,8 @@
     var f=v.typo===true?'clean':v.typo; if(!(typeof f==='string'&&/^(clean|humanist|wide|serif|dyslexic)$/.test(f)))f='';
     if(f)c.add('ap-typo','ap-font-'+f);
     if(f||v.wording===true)c.add('ap-case');
-    if(v.wording===true)document.title='Flag Hours';}catch(e){}})();
+    if(v.wording===true)document.title='Flag Hours';
+    var ts=parseInt(v.textSize,10); if([14,16,18,20].indexOf(ts)<0)ts=16; document.documentElement.style.fontSize=ts+'px';}catch(e){}})();
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Bebas+Neue&display=swap" rel="stylesheet" />
@@ -4306,7 +4307,7 @@ window.DP = DP;
 
 // ═══════════════════════════════════════════════════════════
 // APPEARANCE OPTIONS (Settings → Appearance)
-// State = 8 booleans in localStorage ('flaghours_appearance', device-level so the sign-in
+// State = 8 booleans + a text-size number in localStorage ('flaghours_appearance', device-level so the sign-in
 // screen matches too). Each boolean is one class on <html> (see CSS @layer appearance).
 // Plain wording / sentence case / line icons need text changes, which a small
 // MutationObserver engine applies to UI chrome only (never to RO#, vehicles, notes…)
@@ -4316,6 +4317,7 @@ const AP_STORAGE_KEY = 'flaghours_appearance';
 const AP_KEYS = ['typo','flat','contrast','data','rows','accent','controls','wording'];
 const AP_META = {
   typo:     { title: 'Typography',           desc: 'Pick a font. Sentence case, no wide spacing; monospace stays for RO#, hours and amounts.' },
+  textSize: { title: 'Text size',            desc: 'Make all text bigger or smaller. Changes instantly and stays set on this device.' },
   flat:     { title: 'Flat surfaces',        desc: 'Solid gray surfaces, 1px borders, 8px corners. No glow, blur or gradients.' },
   contrast: { title: 'High-contrast text',   desc: 'Labels, placeholders and inactive tabs meet WCAG AA (4.5:1).' },
   data:     { title: 'Data-first hierarchy', desc: 'Hours and amounts largest and boldest; headers and dates small and muted.' },
@@ -4333,6 +4335,8 @@ const AP_FONTS = {
   dyslexic: { label: 'OpenDyslexic' }
 };
 function apFontId(x) { if (x === true) return 'clean'; return (typeof x === 'string' && AP_FONTS[x]) ? x : ''; }
+const AP_TEXT_SIZES = { 14: 'Compact', 16: 'Default', 18: 'Large', 20: 'Extra large' };
+function apTextSizeId(x) { const n = parseInt(x, 10); return AP_TEXT_SIZES[n] ? n : 16; }
 
 /* OpenDyslexic © 2019 Abbie Gonzalez (https://abbiecod.es), Reserved Font Name "OpenDyslexic".
    SIL Open Font License 1.1 — https://openfontlicense.org — embedded unmodified (via @fontsource/opendyslexic,
@@ -4355,6 +4359,7 @@ function apLoad() {
   let v = {};
   try { v = JSON.parse(localStorage.getItem(AP_STORAGE_KEY) || '{}') || {}; } catch (e) {}
   AP_KEYS.forEach(k => { o[k] = k === 'typo' ? apFontId(v[k]) : v[k] === true; });
+  o.textSize = apTextSizeId(v.textSize);
   return o;
 }
 function apSave() { try { localStorage.setItem(AP_STORAGE_KEY, JSON.stringify(appearance)); } catch (e) {} }
@@ -4374,8 +4379,20 @@ function apFontRowHTML() {
       </div>`;
 }
 
+function apTextSizeRowHTML() {
+  const opts = Object.keys(AP_TEXT_SIZES).map(n => `<option value="${n}" ${appearance.textSize === +n ? 'selected' : ''}>${AP_TEXT_SIZES[n]} (${n}px)</option>`).join('');
+  return `
+      <div class="ap-row ap-row-select">
+        <span class="ap-row-text">
+          <label class="ap-row-title" for="ap-textsize-sel">${AP_META.textSize.title}</label>
+          <span class="label ap-row-desc">${AP_META.textSize.desc}</span>
+        </span>
+        <select id="ap-textsize-sel" class="inp ap-select" onchange="setAppearanceTextSize(this.value)">${opts}</select>
+      </div>`;
+}
+
 function apSettingsHTML() {
-  const rows = AP_KEYS.map(k => k === 'typo' ? apFontRowHTML() : `
+  const rows = AP_KEYS.map(k => k === 'typo' ? apFontRowHTML() + apTextSizeRowHTML() : `
       <button type="button" class="ap-row" role="switch" aria-checked="${appearance[k] ? 'true' : 'false'}" data-ap-key="${k}" onclick="setAppearance('${k}')">
         <span class="ap-row-text">
           <span class="ap-row-title">${AP_META[k].title}</span>
@@ -4395,6 +4412,7 @@ function apSettingsHTML() {
 }
 
 function setAppearanceFont(id) { appearance.typo = apFontId(id); apSave(); apApply(); }
+function setAppearanceTextSize(v) { appearance.textSize = apTextSizeId(v); apSave(); apApply(); showToast('Text size: ' + AP_TEXT_SIZES[appearance.textSize]); }
 function setAppearance(key) {
   if (!AP_KEYS.includes(key) || key === 'typo') return;
   appearance[key] = !appearance[key];
@@ -4403,6 +4421,7 @@ function setAppearance(key) {
 }
 function apSetAll(val) {
   AP_KEYS.forEach(k => { appearance[k] = k === 'typo' ? (val ? (appearance.typo || 'clean') : '') : !!val; });
+  if (!val) appearance.textSize = 16;
   apSave();
   apApply();
   showToast(val ? 'Professional preset applied' : 'Default look restored');
@@ -4415,6 +4434,10 @@ function apApply() {
   if (appearance.typo === 'dyslexic') apLoadDyslexic();
   const fontSel = document.getElementById('ap-font-sel');
   if (fontSel) fontSel.value = appearance.typo || '';
+  appearance.textSize = apTextSizeId(appearance.textSize);
+  document.documentElement.style.fontSize = appearance.textSize + 'px';
+  const sizeSel = document.getElementById('ap-textsize-sel');
+  if (sizeSel) sizeSel.value = String(appearance.textSize);
   cl.toggle('ap-case', !!(appearance.typo || appearance.wording));
   document.title = appearance.wording ? 'Flag Hours' : 'FLAG//HOURS';
   document.querySelectorAll('[data-ap-key]').forEach(b =>
