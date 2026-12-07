@@ -23,7 +23,10 @@
     /* ── Reset & Root ─────────────────────────────────────── */
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     html { font-size: 16px; }
-    body { font-family: var(--font-mono); background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden; }
+    /* No sideways scrolling on mobile: clip horizontal overflow at the
+       root (clip, unlike hidden, keeps the sticky top bar working). */
+    html { overflow-x: hidden; overflow-x: clip; }
+    body { font-family: var(--font-mono); background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden; overflow-x: clip; }
 
     /* ── Theme Variables ──────────────────────────────────── */
     :root {
@@ -534,6 +537,7 @@
     /* ── Settings ─────────────────────────────────────────── */
     .settings-section { background: var(--bg2); border: 1px solid var(--border); padding: 1.1rem; display: flex; flex-direction: column; gap: 0.75rem; }
     .settings-section-title { font-size: 0.6rem; letter-spacing: 0.18em; color: var(--text3); padding-bottom: 0.5rem; border-bottom: 1px solid var(--border); }
+    .settings-version { text-align: center; font-size: 0.6rem; letter-spacing: 0.18em; color: var(--text3); padding: 0.25rem 0 0.5rem; }
     .service-item { display: flex; gap: 0.4rem; align-items: center; animation: fadeIn 0.15s; }
     .reorder-btn {
       background: none; border: 1px solid var(--border); color: var(--text3);
@@ -631,13 +635,14 @@
        side padding so cards run almost to the screen edge, and
        the roomiest inner paddings shrink to match. */
     @media (max-width: 640px) {
-      .page { padding: 0.5rem 0.4rem; }
-      .card-pad { padding: 0.8rem 0.7rem; }
-      .settings-section { padding: 0.9rem 0.7rem; }
-      .ro-group-header { padding: 0.7rem; }
-      .ro-service-line { padding: 0.5rem 0.7rem; }
-      .hist-header { padding: 0.85rem 0.7rem; }
-      .completed-section-toggle { padding: 1rem 0.7rem; }
+      /* px, not rem: these margins must not grow with the text-size slider */
+      .page { padding: 8px 6px; }
+      .card-pad { padding: 13px 11px; }
+      .settings-section { padding: 14px 11px; }
+      .ro-group-header { padding: 11px; }
+      .ro-service-line { padding: 8px 11px; }
+      .hist-header { padding: 14px 11px; }
+      .completed-section-toggle { padding: 16px 11px; }
     }
     @media (max-width: 400px) {
       .topbar-brand { padding: 0 0.5rem; font-size: 0.9rem; }
@@ -3804,6 +3809,8 @@ function renderSettings() {
         <button class="btn btn-accent" onclick="saveAnchor()">${t('btn_save_anchor')}</button>
       ` : ''}
     </div>
+
+    <div class="settings-version">FLAG//HOURS \u00b7 v${APP_VERSION}</div>
   `;
 }
 
@@ -4328,6 +4335,9 @@ window.DP = DP;
 // MutationObserver engine applies to UI chrome only (never to RO#, vehicles, notes…)
 // and fully reverts when the option is switched off.
 // ═══════════════════════════════════════════════════════════
+// App version shown at the bottom of Settings — bump the trailing number
+// on every upload (date.build) so it's always obvious which build is loaded.
+const APP_VERSION = '2026.12.07.1';
 const AP_STORAGE_KEY = 'flaghours_appearance';
 const AP_KEYS = ['typo','flat','contrast','data','rows','accent','controls','wording'];
 const AP_META = {
