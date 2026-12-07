@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, shrink-to-fit=no" />
   <title>FLAG//HOURS</title>
   <script>
     /* Apply saved Appearance options before first paint (no flash of the default look) */
@@ -26,6 +26,7 @@
     /* No sideways scrolling on mobile: clip horizontal overflow at the
        root (clip, unlike hidden, keeps the sticky top bar working). */
     html { overflow-x: hidden; overflow-x: clip; }
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     body { font-family: var(--font-mono); background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden; overflow-x: clip; }
 
     /* ── Theme Variables ──────────────────────────────────── */
@@ -636,7 +637,7 @@
        the roomiest inner paddings shrink to match. */
     @media (max-width: 640px) {
       /* px, not rem: these margins must not grow with the text-size slider */
-      .page { padding: 8px 6px; }
+      .page { width: 100%; max-width: 100%; padding: 8px 6px; }
       .card-pad { padding: 13px 11px; }
       .settings-section { padding: 14px 11px; }
       .ro-group-header { padding: 11px; }
@@ -4337,7 +4338,7 @@ window.DP = DP;
 // ═══════════════════════════════════════════════════════════
 // App version shown at the bottom of Settings — bump the trailing number
 // on every upload (date.build) so it's always obvious which build is loaded.
-const APP_VERSION = '2026.12.07.1';
+const APP_VERSION = '2026.12.07.2';
 const AP_STORAGE_KEY = 'flaghours_appearance';
 const AP_KEYS = ['typo','flat','contrast','data','rows','accent','controls','wording'];
 const AP_META = {
