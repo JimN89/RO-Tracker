@@ -618,8 +618,11 @@
         flex: 1 1 auto;
         min-width: 0;
         overflow-x: auto;
+        overflow-y: hidden;
         -webkit-overflow-scrolling: touch;
         scrollbar-width: none;
+        touch-action: pan-x;
+        overscroll-behavior-x: contain;
       }
       .topbar-nav::-webkit-scrollbar { display: none; }
       .nav-btn {
@@ -645,9 +648,32 @@
       .hist-header { padding: 14px 11px; }
       .completed-section-toggle { padding: 16px 11px; }
     }
-    /* Touch devices: full-width column regardless of layout viewport width */
+    /* Touch devices: full-width column + scrollable tab bar, regardless of
+       how wide Safari makes the layout viewport. touch-action: pan-x claims
+       horizontal swipes for the nav so the page doesn't steal them. */
     @media (pointer: coarse) {
       .page { width: 100%; max-width: 100%; }
+      .topbar-inner { max-width: 100%; }
+      #topbar { overflow: hidden; }
+      .topbar-brand { font-size: 1rem; padding: 0 0.65rem; letter-spacing: 0.06em; }
+      .topbar-nav {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        touch-action: pan-x;
+        overscroll-behavior-x: contain;
+      }
+      .topbar-nav::-webkit-scrollbar { display: none; }
+      .nav-btn {
+        flex: 0 0 auto;
+        padding: 0.9rem 0.6rem;
+        font-size: 0.56rem;
+        letter-spacing: 0.09em;
+      }
+      .topbar-user { padding: 0 0.5rem; }
     }
     @media (max-width: 400px) {
       .topbar-brand { padding: 0 0.5rem; font-size: 0.9rem; }
@@ -4342,7 +4368,7 @@ window.DP = DP;
 // ═══════════════════════════════════════════════════════════
 // App version shown at the bottom of Settings — bump the trailing number
 // on every upload (date.build) so it's always obvious which build is loaded.
-const APP_VERSION = '2026.12.07.3';
+const APP_VERSION = '2026.12.07.4';
 const AP_STORAGE_KEY = 'flaghours_appearance';
 const AP_KEYS = ['typo','flat','contrast','data','rows','accent','controls','wording'];
 const AP_META = {
