@@ -645,6 +645,10 @@
       .hist-header { padding: 14px 11px; }
       .completed-section-toggle { padding: 16px 11px; }
     }
+    /* Touch devices: full-width column regardless of layout viewport width */
+    @media (pointer: coarse) {
+      .page { width: 100%; max-width: 100%; }
+    }
     @media (max-width: 400px) {
       .topbar-brand { padding: 0 0.5rem; font-size: 0.9rem; }
       .nav-btn { padding: 0.9rem 0.5rem; font-size: 0.54rem; }
@@ -4338,7 +4342,7 @@ window.DP = DP;
 // ═══════════════════════════════════════════════════════════
 // App version shown at the bottom of Settings — bump the trailing number
 // on every upload (date.build) so it's always obvious which build is loaded.
-const APP_VERSION = '2026.12.07.2';
+const APP_VERSION = '2026.12.07.3';
 const AP_STORAGE_KEY = 'flaghours_appearance';
 const AP_KEYS = ['typo','flat','contrast','data','rows','accent','controls','wording'];
 const AP_META = {
