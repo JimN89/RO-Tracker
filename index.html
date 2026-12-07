@@ -625,6 +625,20 @@
       }
       .topbar-user { padding: 0 0.5rem; }
     }
+    /* ── Mobile mode: near edge-to-edge ─────────────────────
+       Auto-applies on phones — no toggle needed, the screen
+       width itself is the detector. The page column drops its
+       side padding so cards run almost to the screen edge, and
+       the roomiest inner paddings shrink to match. */
+    @media (max-width: 640px) {
+      .page { padding: 0.5rem 0.4rem; }
+      .card-pad { padding: 0.8rem 0.7rem; }
+      .settings-section { padding: 0.9rem 0.7rem; }
+      .ro-group-header { padding: 0.7rem; }
+      .ro-service-line { padding: 0.5rem 0.7rem; }
+      .hist-header { padding: 0.85rem 0.7rem; }
+      .completed-section-toggle { padding: 1rem 0.7rem; }
+    }
     @media (max-width: 400px) {
       .topbar-brand { padding: 0 0.5rem; font-size: 0.9rem; }
       .nav-btn { padding: 0.9rem 0.5rem; font-size: 0.54rem; }
