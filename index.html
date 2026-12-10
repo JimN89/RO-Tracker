@@ -324,6 +324,15 @@
     .form-grid-3 { display: grid; grid-template-columns: 2fr 1.2fr 0.8fr; gap: 0.6rem; }
     .field { display: flex; flex-direction: column; gap: 0.25rem; }
     .err-msg { font-size: 0.65rem; color: var(--danger); padding: 0.35rem 0; animation: fadeIn 0.15s; }
+    /* ── Dictation ────────────────────────────────────────── */
+    .dictate-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding-bottom: 0.25rem; }
+    .dictate-btn { display: inline-flex; align-items: center; gap: 0.4rem; background: none; border: 1px solid var(--border); color: var(--text2); font-family: var(--font-mono); font-size: 0.62rem; font-weight: 700; letter-spacing: 0.1em; padding: 0.45rem 0.7rem; border-radius: 6px; cursor: pointer; text-transform: uppercase; }
+    .dictate-btn:hover { color: var(--text); border-color: var(--border2); }
+    .dictate-btn.listening { color: var(--danger); border-color: var(--danger); animation: dictatePulse 1.2s infinite; }
+    @keyframes dictatePulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+    .dictate-status { font-size: 0.65rem; color: var(--text3); padding: 0.1rem 0; }
+    .dictate-status b { color: var(--text2); }
+
 
     /* ── Entry Row ────────────────────────────────────────── */
     .entry-row {
@@ -3249,7 +3258,11 @@ function renderLog() {
     </div>
 
     <div class="card card-pad fade-in" style="display:flex;flex-direction:column;gap:0.6rem">
-      <div class="label" style="padding-bottom:0.25rem">${t('new_entry')}</div>
+      <div class="dictate-row">
+        <div class="label" style="padding-bottom:0">${t('new_entry')}</div>
+        ${dictateSupported() ? `<button type="button" class="dictate-btn" id="dictate-btn" onclick="toggleDictation()">🎙 Dictate</button>` : ''}
+      </div>
+      <div class="dictate-status" id="dictate-status" style="display:none"></div>
       <div class="form-grid-2">
         <div class="field">
           <label class="label">${t('ro_num')}</label>
@@ -3637,6 +3650,220 @@ function addServiceToRO(roKey, ro, vehicle) {
 function getCurrentPeriodEntries() {
   const p = getCurrentPeriod();
   return entries.filter(e => e.periodStart === p.start && e.periodEnd === p.end);
+}
+
+// ═══════════════════════════════════════════════════════════
+// DICTATION — voice → New Entry form
+// Mic uses the browser's built-in speech recognition (free, no key,
+// no server). The transcript is parsed locally against the user's own
+// service list. If AI_PARSE_URL is set (a Supabase Edge Function with
+// a Gemini key), the transcript goes there first and the local parser
+// is the fallback. The AI prompt lives in the Edge Function, not here.
+// ═══════════════════════════════════════════════════════════
+const AI_PARSE_URL = ''; // set to SUPABASE_URL + '/functions/v1/parse-entry' once the Edge Function is deployed
+let dictateRec = null;
+let dictateListening = false;
+
+function dictateSupported() {
+  return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+
+function dictTodayISO() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+function dictIsoToDisplay(iso) {
+  if (!iso) return '';
+  const d = new Date(iso + 'T12:00:00');
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+const DICT_NUM_WORDS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+
+const DICT_SERVICE_SYNONYMS = {
+  'paint protection film': 'PPF', 'clear bra': 'PPF',
+  'ceramic': 'Ceramic Coating', 'ceramic coat': 'Ceramic Coating',
+  'window tint': 'Lux Tint', 'tint': 'Lux Tint',
+  'vinyl wrap': 'Vinyl', 'wrap': 'Vinyl',
+  'windshield film': 'Windshield PPF', 'windshield': 'Windshield PPF',
+  'paint correction': 'Polish'
+};
+
+function dictNorm(s) {
+  return ' ' + String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+}
+
+function dictDigitize(s) {
+  let out = s;
+  for (const [w, n] of Object.entries(DICT_NUM_WORDS)) {
+    out = out.replace(new RegExp('\\b' + w + '\\b', 'g'), String(n));
+  }
+  return out;
+}
+
+function parseDictation(text) {
+  const out = { ro: null, service: null, hours: null, date: null, vehicle: null };
+  const low = dictNorm(text);
+  let rest = dictDigitize(low);
+
+  // RO: 5 digits together, or 5 single digits spaced out ("1 9 9 3 4")
+  let m = rest.match(/(\d{5})/);
+  if (m) { out.ro = m[1]; rest = rest.replace(m[0], ' '); }
+  else {
+    m = rest.match(/((?:\d\s+){4}\d)/);
+    if (m) { out.ro = m[1].replace(/\s+/g, ''); rest = rest.replace(m[0], ' '); }
+  }
+
+  // Hours
+  if (/\bhalf an hour\b|\ba half hour\b/.test(rest)) { out.hours = 0.5; }
+  else {
+    const pm = rest.match(/(?:\b(\d+)\s+)?point\s+(\d)\b/);
+    if (pm) { out.hours = parseFloat((pm[1] ? pm[1] + '.' : '0.') + pm[2]); }
+  }
+  if (out.hours == null) {
+    const hm = rest.match(/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b/) || rest.match(/(\d+(?:\.\d+)?)\b/);
+    if (hm) out.hours = parseFloat(hm[1]);
+  }
+  if (out.hours == null && /\ban?\s+hour\b/.test(rest)) out.hours = 1;
+
+  // Service: longest exact match against THIS user's list, then synonyms
+  const normServices = services.map(s => ({ norm: dictNorm(s), name: s }))
+    .filter(s => s.norm.trim().length > 0)
+    .sort((a, b) => b.norm.length - a.norm.length);
+  for (const s of normServices) {
+    if (rest.includes(s.norm)) { out.service = s.name; break; }
+  }
+  if (!out.service) {
+    for (const [syn, target] of Object.entries(DICT_SERVICE_SYNONYMS)) {
+      if (services.includes(target) && rest.includes(' ' + syn + ' ')) { out.service = target; break; }
+    }
+  }
+  if (!out.service && services.includes('Other')) out.service = 'Other';
+
+  // Date: today by default; "yesterday" or "December 8" override it
+  if (/\byesterday\b/.test(rest)) {
+    const d = new Date(dictTodayISO() + 'T12:00:00'); d.setDate(d.getDate() - 1);
+    out.date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  } else {
+    const months = { january: 0, february: 1, march: 2, april: 3, may: 4, june: 5, july: 6, august: 7, september: 8, october: 9, november: 10, december: 11, jan: 0, feb: 1, mar: 2, apr: 3, jun: 5, jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11 };
+    const dm = rest.match(/\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\s+(\d{1,2})\b/);
+    if (dm) {
+      const d = new Date(new Date().getFullYear(), months[dm[1]], parseInt(dm[2], 10));
+      out.date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+  }
+
+  // Vehicle: match the RO to a recent entry
+  if (out.ro) {
+    const prev = entries.find(e => e.ro === out.ro && e.vehicle);
+    if (prev) out.vehicle = prev.vehicle;
+  }
+  return out;
+}
+
+function dictSetVal(id, v) {
+  const el = document.getElementById(id);
+  if (el) el.value = v;
+}
+
+function fillDictation(out, heard) {
+  if (out.ro) dictSetVal('f-ro', out.ro);
+  if (out.service) {
+    const sel = document.getElementById('f-service');
+    if (sel && [...sel.options].some(o => o.value === out.service)) sel.value = out.service;
+  }
+  if (out.hours != null && !isNaN(out.hours) && out.hours > 0) dictSetVal('f-hours', String(out.hours));
+  if (out.date) {
+    dictSetVal('f-date', out.date);
+    const disp = document.getElementById('f-date-display');
+    if (disp) disp.textContent = dictIsoToDisplay(out.date);
+  }
+  if (out.vehicle) dictSetVal('f-vehicle', out.vehicle);
+  const bits = [];
+  if (out.ro) bits.push('RO ' + out.ro);
+  if (out.service) bits.push(out.service);
+  if (out.hours != null) bits.push(out.hours + ' hrs');
+  if (out.vehicle) bits.push(out.vehicle);
+  const st = document.getElementById('dictate-status');
+  if (st) {
+    st.style.display = 'block';
+    st.innerHTML = 'Heard: "<b>' + esc(heard) + '</b>"' +
+      (bits.length ? ' → <b>' + esc(bits.join(' · ')) + '</b>' : ' — couldn\'t match that, check the fields');
+  }
+}
+
+async function parseWithAI(transcript) {
+  const recent = [];
+  const seen = new Set();
+  for (const e of entries) {
+    if (e.ro && !seen.has(e.ro)) { seen.add(e.ro); recent.push({ ro: e.ro, vehicle: e.vehicle || '' }); }
+    if (recent.length >= 10) break;
+  }
+  const res = await fetch(AI_PARSE_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
+    body: JSON.stringify({ transcript, services, today: dictTodayISO(), recent })
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  if (!data || typeof data !== 'object') return null;
+  const out = { ro: null, service: null, hours: null, date: null, vehicle: null };
+  if (typeof data.ro === 'string' && /^\d{5}$/.test(data.ro)) out.ro = data.ro;
+  if (typeof data.service === 'string' && services.includes(data.service)) out.service = data.service;
+  if (typeof data.hours === 'number' && data.hours > 0) out.hours = data.hours;
+  if (typeof data.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.date)) out.date = data.date;
+  if (typeof data.vehicle === 'string' && data.vehicle.trim()) out.vehicle = data.vehicle.trim();
+  if (!out.ro && !out.service && out.hours == null) return null;
+  return out;
+}
+
+async function handleTranscript(transcript) {
+  let parsed = null;
+  if (AI_PARSE_URL) {
+    try { parsed = await parseWithAI(transcript); } catch (e) { parsed = null; }
+  }
+  if (!parsed) parsed = parseDictation(transcript);
+  fillDictation(parsed, transcript);
+}
+
+function setDictateUI(listening) {
+  dictateListening = listening;
+  const b = document.getElementById('dictate-btn');
+  if (b) {
+    b.classList.toggle('listening', listening);
+    b.innerHTML = listening ? '● Listening…' : '🎙 Dictate';
+  }
+}
+
+function toggleDictation() {
+  if (dictateListening) {
+    try { dictateRec && dictateRec.stop(); } catch (e) {}
+    setDictateUI(false);
+    return;
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { showToast('Dictation is not supported in this browser.', true); return; }
+  const rec = new SR();
+  dictateRec = rec;
+  rec.lang = 'en-US';
+  rec.interimResults = false;
+  rec.continuous = false;
+  rec.maxAlternatives = 1;
+  rec.onresult = (e) => {
+    const transcript = (e.results && e.results[0] && e.results[0][0] && e.results[0][0].transcript) || '';
+    setDictateUI(false);
+    if (transcript.trim()) handleTranscript(transcript);
+  };
+  rec.onerror = (e) => {
+    setDictateUI(false);
+    if (e.error === 'not-allowed') showToast('Microphone blocked — allow mic access for this site.', true);
+    else if (e.error === 'no-speech') showToast('Didn\'t catch that — try again.', true);
+    else if (e.error !== 'aborted') showToast('Dictation error: ' + e.error, true);
+  };
+  rec.onend = () => { setDictateUI(false); };
+  try { rec.start(); setDictateUI(true); }
+  catch (err) { showToast('Could not start dictation.', true); }
 }
 
 function addEntry() {
@@ -4368,7 +4595,7 @@ window.DP = DP;
 // ═══════════════════════════════════════════════════════════
 // App version shown at the bottom of Settings — bump the trailing number
 // on every upload (date.build) so it's always obvious which build is loaded.
-const APP_VERSION = '2026.12.07.4';
+const APP_VERSION = '2026.12.09.1';
 const AP_STORAGE_KEY = 'flaghours_appearance';
 const AP_KEYS = ['typo','flat','contrast','data','rows','accent','controls','wording'];
 const AP_META = {
