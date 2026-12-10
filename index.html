@@ -3663,6 +3663,8 @@ function getCurrentPeriodEntries() {
 const AI_PARSE_URL = SUPABASE_URL + '/functions/v1/parse-entry';
 let dictateRec = null;
 let dictateListening = false;
+let dictateFinalHandled = false;
+let dictateLastInterim = '';
 
 function dictateSupported() {
   return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -3692,6 +3694,43 @@ const DICT_SERVICE_SYNONYMS = {
 
 function dictNorm(s) {
   return ' ' + String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+}
+
+const DICT_VEHICLE_STOPS = new Set([...Object.keys(DICT_NUM_WORDS), 'point',
+  'prep', 'polish', 'ppf', 'windshield', 'ceramic', 'coating', 'vinyl', 'removal',
+  'lux', 'tint', 'badge', 'parts', 'checkup', 'other', 'work',
+  'hours', 'hour', 'hrs', 'hr', 'ro', 'on', 'for', 'and', 'the', 'a', 'an',
+  'with', 'my', 'to', 'of', 'in', 'is', 'it', 'at',
+  'yesterday', 'today', 'tomorrow',
+  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august',
+  'september', 'october', 'november', 'december',
+  'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec']);
+
+// "2022 Tesla Model 3" / "2023 Ford F-150 Raptor" straight from the words.
+// Returns null when no year is spoken.
+function extractVehicle(text) {
+  const m = String(text).match(/\b((?:19|20)\d{2})\b/);
+  if (!m) return null;
+  const after = String(text).slice(m.index + m[0].length).trim().split(/\s+/);
+  const words = [m[1]];
+  for (const raw of after) {
+    const w = raw.replace(/[^A-Za-z0-9\-]/g, '');
+    if (!w) continue;
+    if (DICT_VEHICLE_STOPS.has(w.toLowerCase())) break;
+    if (/^\d+$/.test(w)) {
+      if (words.length > 1) { words.push(w); continue; }
+      break;
+    }
+    words.push(w);
+    if (words.length >= 6) break;
+  }
+  if (words.length < 2) return null;
+  return words.map((w, i) => i === 0 ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+}
+
+function showDictateLive(text) {
+  const st = document.getElementById('dictate-status');
+  if (st) { st.style.display = 'block'; st.innerHTML = '🎙 ' + esc(text); }
 }
 
 function dictDigitize(s) {
@@ -3754,8 +3793,9 @@ function parseDictation(text) {
     }
   }
 
-  // Vehicle: match the RO to a recent entry
-  if (out.ro) {
+  // Vehicle: what they said first ("2022 Tesla Model 3"), else the RO's recent entry
+  out.vehicle = extractVehicle(text);
+  if (!out.vehicle && out.ro) {
     const prev = entries.find(e => e.ro === out.ro && e.vehicle);
     if (prev) out.vehicle = prev.vehicle;
   }
@@ -3824,6 +3864,7 @@ async function handleTranscript(transcript) {
     try { parsed = await parseWithAI(transcript); } catch (e) { parsed = null; }
   }
   if (!parsed) parsed = parseDictation(transcript);
+  if (!parsed.vehicle) parsed.vehicle = extractVehicle(transcript);
   fillDictation(parsed, transcript);
 }
 
@@ -3847,13 +3888,27 @@ function toggleDictation() {
   const rec = new SR();
   dictateRec = rec;
   rec.lang = 'en-US';
-  rec.interimResults = false;
+  rec.interimResults = true;
   rec.continuous = false;
   rec.maxAlternatives = 1;
   rec.onresult = (e) => {
-    const transcript = (e.results && e.results[0] && e.results[0][0] && e.results[0][0].transcript) || '';
-    setDictateUI(false);
-    if (transcript.trim()) handleTranscript(transcript);
+    let interim = '';
+    let finalTx = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (!r || !r[0]) continue;
+      if (r.isFinal) finalTx += r[0].transcript;
+      else interim += r[0].transcript;
+    }
+    if (interim.trim()) {
+      dictateLastInterim = interim;
+      showDictateLive(interim);
+    }
+    if (finalTx.trim()) {
+      dictateFinalHandled = true;
+      setDictateUI(false);
+      handleTranscript(finalTx);
+    }
   };
   rec.onerror = (e) => {
     setDictateUI(false);
@@ -3861,8 +3916,18 @@ function toggleDictation() {
     else if (e.error === 'no-speech') showToast('Didn\'t catch that — try again.', true);
     else if (e.error !== 'aborted') showToast('Dictation error: ' + e.error, true);
   };
-  rec.onend = () => { setDictateUI(false); };
-  try { rec.start(); setDictateUI(true); }
+  rec.onend = () => {
+    setDictateUI(false);
+    // iOS sometimes delivers interim words but no final result — use the
+    // last live transcript so the entry still fills in.
+    if (!dictateFinalHandled && dictateLastInterim.trim()) {
+      dictateFinalHandled = true;
+      handleTranscript(dictateLastInterim);
+    }
+  };
+  dictateFinalHandled = false;
+  dictateLastInterim = '';
+  try { rec.start(); setDictateUI(true); showDictateLive('Listening…'); }
   catch (err) { showToast('Could not start dictation.', true); }
 }
 
@@ -4595,7 +4660,7 @@ window.DP = DP;
 // ═══════════════════════════════════════════════════════════
 // App version shown at the bottom of Settings — bump the trailing number
 // on every upload (date.build) so it's always obvious which build is loaded.
-const APP_VERSION = '2026.12.09.2';
+const APP_VERSION = '2026.12.09.3';
 const AP_STORAGE_KEY = 'flaghours_appearance';
 const AP_KEYS = ['typo','flat','contrast','data','rows','accent','controls','wording'];
 const AP_META = {
