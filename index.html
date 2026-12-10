@@ -3660,7 +3660,7 @@ function getCurrentPeriodEntries() {
 // a Gemini key), the transcript goes there first and the local parser
 // is the fallback. The AI prompt lives in the Edge Function, not here.
 // ═══════════════════════════════════════════════════════════
-const AI_PARSE_URL = ''; // set to SUPABASE_URL + '/functions/v1/parse-entry' once the Edge Function is deployed
+const AI_PARSE_URL = SUPABASE_URL + '/functions/v1/parse-entry';
 let dictateRec = null;
 let dictateListening = false;
 
@@ -3802,7 +3802,7 @@ async function parseWithAI(transcript) {
   }
   const res = await fetch(AI_PARSE_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
+    headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY, 'Authorization': 'Bearer ' + SUPABASE_ANON_KEY },
     body: JSON.stringify({ transcript, services, today: dictTodayISO(), recent })
   });
   if (!res.ok) return null;
@@ -4595,7 +4595,7 @@ window.DP = DP;
 // ═══════════════════════════════════════════════════════════
 // App version shown at the bottom of Settings — bump the trailing number
 // on every upload (date.build) so it's always obvious which build is loaded.
-const APP_VERSION = '2026.12.09.1';
+const APP_VERSION = '2026.12.09.2';
 const AP_STORAGE_KEY = 'flaghours_appearance';
 const AP_KEYS = ['typo','flat','contrast','data','rows','accent','controls','wording'];
 const AP_META = {
