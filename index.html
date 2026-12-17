@@ -3746,6 +3746,11 @@ function parseDictation(text) {
   const low = dictNorm(text);
   let rest = dictDigitize(low);
 
+  // Vehicle first ("2027 Tesla Model Y"), then remove it from the text so
+  // the year/model numbers can't be mistaken for hours below.
+  out.vehicle = extractVehicle(text);
+  if (out.vehicle) rest = rest.replace(dictNorm(out.vehicle).trim(), ' ');
+
   // RO: 5 digits together, or 5 single digits spaced out ("1 9 9 3 4")
   let m = rest.match(/(\d{5})/);
   if (m) { out.ro = m[1]; rest = rest.replace(m[0], ' '); }
@@ -3761,8 +3766,15 @@ function parseDictation(text) {
     if (pm) { out.hours = parseFloat((pm[1] ? pm[1] + '.' : '0.') + pm[2]); }
   }
   if (out.hours == null) {
-    const hm = rest.match(/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b/) || rest.match(/(\d+(?:\.\d+)?)\b/);
+    const hm = rest.match(/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b/);
     if (hm) out.hours = parseFloat(hm[1]);
+    else {
+      // Bare number = hours, but never a year (2027) or anything huge
+      for (const n of (rest.match(/\d+(?:\.\d+)?/g) || [])) {
+        const v = parseFloat(n);
+        if (v > 0 && v <= 40) { out.hours = v; break; }
+      }
+    }
   }
   if (out.hours == null && /\ban?\s+hour\b/.test(rest)) out.hours = 1;
 
@@ -3778,7 +3790,6 @@ function parseDictation(text) {
       if (services.includes(target) && rest.includes(' ' + syn + ' ')) { out.service = target; break; }
     }
   }
-  if (!out.service && services.includes('Other')) out.service = 'Other';
 
   // Date: today by default; "yesterday" or "December 8" override it
   if (/\byesterday\b/.test(rest)) {
@@ -3793,8 +3804,7 @@ function parseDictation(text) {
     }
   }
 
-  // Vehicle: what they said first ("2022 Tesla Model 3"), else the RO's recent entry
-  out.vehicle = extractVehicle(text);
+  // No vehicle spoken: fall back to the RO's recent entry
   if (!out.vehicle && out.ro) {
     const prev = entries.find(e => e.ro === out.ro && e.vehicle);
     if (prev) out.vehicle = prev.vehicle;
@@ -3857,7 +3867,7 @@ async function parseWithAI(transcript) {
   const out = { ro: null, service: null, hours: null, date: null, vehicle: null };
   if (typeof data.ro === 'string' && /^\d{5}$/.test(data.ro)) out.ro = data.ro;
   if (typeof data.service === 'string' && services.includes(data.service)) out.service = data.service;
-  if (typeof data.hours === 'number' && data.hours > 0) out.hours = data.hours;
+  if (typeof data.hours === 'number' && data.hours > 0 && data.hours <= 40) out.hours = data.hours;
   if (typeof data.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.date)) out.date = data.date;
   if (typeof data.vehicle === 'string' && data.vehicle.trim()) out.vehicle = data.vehicle.trim();
   if (!out.ro && !out.service && out.hours == null) return null;
@@ -3865,12 +3875,21 @@ async function parseWithAI(transcript) {
 }
 
 async function handleTranscript(transcript) {
-  let parsed = null;
+  let ai = null;
   if (AI_PARSE_URL) {
-    try { parsed = await parseWithAI(transcript); } catch (e) { parsed = null; }
+    try { ai = await parseWithAI(transcript); } catch (e) { ai = null; }
   }
-  if (!parsed) parsed = parseDictation(transcript);
-  if (!parsed.vehicle) parsed.vehicle = extractVehicle(transcript);
+  const local = parseDictation(transcript);
+  const saneHours = (h) => (typeof h === 'number' && h > 0 && h <= 40) ? h : null;
+  const specific = (svc) => (svc && svc !== 'Other') ? svc : null;
+  const aiHours = saneHours(ai && ai.hours);
+  const parsed = {
+    ro: (ai && ai.ro) || local.ro,
+    service: specific(ai && ai.service) || specific(local.service),
+    hours: aiHours != null ? aiHours : saneHours(local.hours),
+    date: (ai && ai.date) || local.date,
+    vehicle: (ai && ai.vehicle) || local.vehicle || extractVehicle(transcript),
+  };
   fillDictation(parsed, transcript);
 }
 
@@ -4719,7 +4738,7 @@ window.DP = DP;
 // ═══════════════════════════════════════════════════════════
 // App version shown at the bottom of Settings — bump the trailing number
 // on every upload (date.build) so it's always obvious which build is loaded.
-const APP_VERSION = '2026.12.16.1';
+const APP_VERSION = '2026.12.17.1';
 const AP_STORAGE_KEY = 'flaghours_appearance';
 const AP_KEYS = ['typo','flat','contrast','data','rows','accent','controls','wording'];
 const AP_META = {
